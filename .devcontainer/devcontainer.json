@@ -1,0 +1,16 @@
+{
+  "name": "Fleet Worker v2 Codespace",
+  "image": "mcr.microsoft.com/devcontainers/python:3.14",
+  "forwardPorts": [7860],
+  "portsAttributes": {
+    "7860": {
+      "label": "Fleet Worker v2 HTTP",
+      "visibility": "public"
+    }
+  },
+  "containerEnv": {
+    "FLEET_PLATFORM": "github_codespaces",
+    "PORT": "7860"
+  },
+  "postAttachCommand": "nohup python3 app.py > /tmp/fleet_worker.log 2>&1 &"
+}
