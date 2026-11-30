@@ -1,0 +1,73 @@
+name: Fleet Worker Execute
+
+on:
+  workflow_dispatch:
+    inputs:
+      instruction_b64:
+        description: "Base64-encoded JSON instruction for worker_core.py"
+        required: false
+        default: ""
+      target:
+        description: "Target URL (used if instruction_b64 is empty)"
+        required: false
+        default: "https://www.vinted.lt/catalog?order=newest_first&page=1"
+      format:
+        description: "Transform format (raw, text, html_clean, html_text, json_extract, links, meta)"
+        required: false
+        default: "html_clean"
+      compression:
+        description: "Compression algorithm (gzip, deflate, zstd, none)"
+        required: false
+        default: "gzip"
+      webhook_url:
+        description: "Optional destination webhook URL for delivery"
+        required: false
+        default: ""
+
+jobs:
+  execute:
+    runs-on: ubuntu-latest
+    env:
+      FLEET_PLATFORM: github_actions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Run Fleet Instruction
+        run: |
+          python3 - <<'PY'
+          import base64, json, os
+          from worker_core import execute_instruction
+
+          b64 = os.environ.get("INPUT_B64", "").strip()
+          if b64:
+              instruction = json.loads(base64.b64decode(b64).decode("utf-8"))
+          else:
+              webhook = os.environ.get("INPUT_WEBHOOK", "").strip()
+              instruction = {
+                  "url": os.environ.get("INPUT_TARGET"),
+                  "transform": {"format": os.environ.get("INPUT_FORMAT", "html_clean")},
+                  "compression": {"algorithm": os.environ.get("INPUT_COMP", "gzip")},
+                  "delivery": {"mode": "webhook", "webhook_url": webhook} if webhook else {"mode": "inline", "encoding": "base64"},
+                  "include_egress": True,
+              }
+
+          result, _, _ = execute_instruction(instruction)
+          with open("fleet_result.json", "w", encoding="utf-8") as f:
+              json.dump(result, f)
+          summary = {k: v for k, v in result.items() if k != "results"}
+          summary["results_meta"] = [{k: v for k, v in r.items() if k != "data"} for r in result.get("results", [])]
+          print(json.dumps(summary, indent=2))
+          PY
+        env:
+          INPUT_B64: ${{ inputs.instruction_b64 }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_FORMAT: ${{ inputs.format }}
+          INPUT_COMP: ${{ inputs.compression }}
+          INPUT_WEBHOOK: ${{ inputs.webhook_url }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleet-result-${{ github.run_id }}
+          path: fleet_result.json
+          retention-days: 1
